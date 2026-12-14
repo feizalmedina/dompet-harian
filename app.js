@@ -1,3 +1,4 @@
+import fs from "fs";
 import path from "path";
 import express from 'express';
 import crypto from 'node:crypto';
@@ -20,7 +21,7 @@ export function createApp() {
       await dbReady;
       next();
     } catch (err) {
-      next(err);
+      res.status(500).json({ error: "DB_ERROR", detail: err.message });
     }
   });
   app.use(express.json());
@@ -218,7 +219,8 @@ export function createApp() {
     res.send(csv);
   });
 
-  app.use(express.static(`${import.meta.dirname}/public`));
+  const indexHtml = fs.readFileSync(new URL("./public/index.html", import.meta.url), "utf8");
+  app.get("/", (req, res) => res.type("html").send(indexHtml));
   return app;
 }
 
