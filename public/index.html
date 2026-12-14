@@ -47,22 +47,68 @@
     .amt-exp { color: var(--red); font-weight: 700; font-size: 0.92rem; }
     .amt-inc { color: var(--green); font-weight: 700; font-size: 0.92rem; }
     .del-btn { border: none; background: #fee2e2; color: var(--red); width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    
+    .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; background: #f1f5f9; padding: 4px; border-radius: 12px; margin-bottom: 16px; }
+    .auth-tabs button { height: 38px; border: none; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; font-size: 0.88rem; cursor: pointer; transition: all 0.2s; }
+    .auth-tabs button.active { background: #fff; color: var(--navy); box-shadow: 0 2px 6px rgba(15,23,42,0.08); }
+    .flow-steps { display: flex; justify-content: space-between; gap: 6px; background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.74rem; color: var(--muted); }
+    .flow-step { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+    .flow-step .dot { width: 18px; height: 18px; border-radius: 99px; background: #e2e8f0; color: #475569; display: inline-flex; align-items: center; justify-content: center; font-size: 0.68rem; font-weight: 700; }
+    .flow-step.active { color: var(--navy); }
+    .flow-step.active .dot { background: var(--navy); color: #fff; }
+    .flow-step.done { color: var(--green); }
+    .flow-step.done .dot { background: var(--green); color: #fff; }
+    .pass-wrap { position: relative; }
+    .pass-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); border: none; background: none; color: var(--muted); font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 4px 6px; }
+    .status-box { padding: 10px 12px; border-radius: 10px; font-size: 0.82rem; margin-top: 12px; font-weight: 500; }
+    .status-err { background: #fef2f2; border: 1px solid #fecaca; color: var(--red); }
+    .status-ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: var(--green); }
+    .btn-primary:disabled, .btn-demo:disabled { opacity: 0.65; cursor: not-allowed; }
+
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
 <div class="container">
-  <div id="authView" class="card" style="margin-top: 40px;">
-    <h2 style="margin: 0 0 6px; color: var(--navy);">DompetHarian</h2>
-    <p style="margin: 0 0 16px; color: var(--muted); font-size: 0.88rem;">Catat pengeluaran & pantau sisa budget harianmu.</p>
-    <div style="margin-bottom: 10px;"><label>Username</label><input id="authUser" placeholder="contoh: feizal"></div>
-    <div style="margin-bottom: 14px;"><label>Password</label><input id="authPass" type="password" placeholder="••••••"></div>
-    <div class="grid-2">
-      <button class="btn-primary" onclick="doAuth('/api/login')">Masuk</button>
-      <button class="btn-ghost" style="height:46px;font-weight:600;" onclick="doAuth('/api/register')">Daftar Baru</button>
+  <div id="authView" class="card" style="margin-top: 32px;">
+    <h2 style="margin: 0 0 4px; color: var(--navy);">DompetHarian</h2>
+    <p id="authSubtitle" style="margin: 0 0 16px; color: var(--muted); font-size: 0.86rem;">Masuk ke akunmu untuk mencatat keuangan harian.</p>
+
+    <div class="auth-tabs">
+      <button type="button" id="tabLogin" class="active" onclick="switchAuthMode('login')">Masuk Akun</button>
+      <button type="button" id="tabRegister" onclick="switchAuthMode('register')">Daftar Baru</button>
     </div>
-    <button class="btn-demo" onclick="loginDemo()">Masuk Cepat sebagai Akun Demo</button>
-    <p id="authErr" style="color: var(--red); font-size: 0.82rem; margin: 10px 0 0;"></p>
+
+    <div id="registerFlow" class="flow-steps" hidden>
+      <div class="flow-step active" id="step1"><span class="dot">1</span> Isi Data</div>
+      <div class="flow-step" id="step2"><span class="dot">2</span> Siapkan Dompet</div>
+      <div class="flow-step" id="step3"><span class="dot">3</span> Selesai</div>
+    </div>
+
+    <form id="authForm" onsubmit="submitAuth(event)">
+      <div style="margin-bottom: 10px;">
+        <label>Username</label>
+        <input id="authUser" autocomplete="username" placeholder="contoh: feizal" oninput="this.value = this.value.replace(/\s+/g, '').toLowerCase()">
+      </div>
+      <div style="margin-bottom: 10px;">
+        <label>Password</label>
+        <div class="pass-wrap">
+          <input id="authPass" type="password" autocomplete="current-password" placeholder="Minimal 4 karakter" style="padding-right: 64px;">
+          <button type="button" class="pass-toggle" onclick="togglePass('authPass', this)">Lihat</button>
+        </div>
+      </div>
+      <div id="confirmWrap" style="margin-bottom: 14px;" hidden>
+        <label>Konfirmasi Password</label>
+        <div class="pass-wrap">
+          <input id="authPassConfirm" type="password" autocomplete="new-password" placeholder="Ulangi password" style="padding-right: 64px;">
+          <button type="button" class="pass-toggle" onclick="togglePass('authPassConfirm', this)">Lihat</button>
+        </div>
+      </div>
+      <button type="submit" id="btnAuthSubmit" class="btn-primary">Masuk Sekarang</button>
+    </form>
+
+    <button type="button" id="btnDemo" class="btn-demo" onclick="loginDemo()">Masuk Cepat sebagai Akun Demo</button>
+    <div id="authStatus" class="status-box" hidden></div>
   </div>
 
   <div id="appView" hidden>

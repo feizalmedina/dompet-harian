@@ -7,8 +7,28 @@ import { initDb, query, getOne, withTx } from "./db.js";
 const nowWIB = () => new Date(Date.now() + 7 * 3600e3).toISOString();
 const todayWIB = () => nowWIB().slice(0, 10);
 
-const sessions = new Map();
-const hashPass = (pw) => crypto.createHash('sha256').update(pw).digest('hex');
+const TOKEN_SECRET = process.env.TOKEN_SECRET || "dompet-harian-secret-key-2026";
+const hashPass = (pw) => crypto.createHash("sha256").update(pw).digest("hex");
+
+function signToken(userId, username) {
+  const payload = Buffer.from(JSON.stringify({ uid: userId, u: username, exp: Date.now() + 7 * 86400e3 })).toString("base64url");
+  const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || !token.includes(".")) return null;
+  const [payload, sig] = token.split(".");
+  const expected = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
+  if (sig !== expected) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (!data.uid || data.exp < Date.now()) return null;
+    return data.uid;
+  } catch {
+    return null;
+  }
+}
 
 export function createApp() {
   const app = express();
@@ -27,9 +47,9 @@ export function createApp() {
   app.use(express.json());
 
   const auth = (req, res, next) => {
-    const token = (req.headers.authorization || '').replace('Bearer ', '');
-    const userId = sessions.get(token);
-    if (!userId) return res.status(401).json({ error: 'Sesi habis, silakan login ulang' });
+    const token = (req.headers.authorization || "").replace("Bearer ", "");
+    const userId = verifyToken(token);
+    if (!userId) return res.status(401).json({ error: "Sesi habis, silakan login ulang" });
     req.userId = userId;
     next();
   };
@@ -37,10 +57,13 @@ export function createApp() {
   // Register + Auto-seed 3 Dompet Bawaan
   app.post('/api/register', async (req, res) => {
     const { username, password } = req.body || {};
-    if (!username || username.trim().length < 3 || !password || password.length < 4) {
-      return res.status(400).json({ error: 'Username min 3 huruf & password min 4 karakter' });
+    const cleanUser = String(username || "").trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,24}$/.test(cleanUser)) {
+      return res.status(400).json({ error: "Username 3-24 karakter (huruf, angka, titik, atau _ tanpa spasi)" });
     }
-    const cleanUser = username.trim().toLowerCase();
+    if (!password || String(password).length < 4) {
+      return res.status(400).json({ error: "Password minimal 4 karakter" });
+    }
     try {
       const userId = await withTx(async (tx) => {
         const rows = await tx(
@@ -48,13 +71,13 @@ export function createApp() {
           [cleanUser, hashPass(password)]
         );
         const uid = Number(rows[0].id);
-        await tx('INSERT INTO wallets (user_id, name, balance) VALUES (?, ?, 0)', [uid, 'Tunai']);
-        await tx('INSERT INTO wallets (user_id, name, balance) VALUES (?, ?, 0)', [uid, 'QRIS / E-Wallet']);
-        await tx('INSERT INTO wallets (user_id, name, balance) VALUES (?, ?, 0)', [uid, 'Rekening Bank']);
+        await tx(
+          "INSERT INTO wallets (user_id, name, balance) VALUES (?, ?, 0), (?, ?, 0), (?, ?, 0)",
+          [uid, "Tunai", uid, "QRIS / E-Wallet", uid, "Rekening Bank"]
+        );
         return uid;
       });
-      const token = crypto.randomBytes(24).toString('hex');
-      sessions.set(token, userId);
+      const token = signToken(userId, cleanUser);
       res.status(201).json({ token, username: cleanUser });
     } catch (err) {
       res.status(409).json({ error: 'Username sudah dipakai' });
