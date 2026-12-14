@@ -11,6 +11,18 @@ const hashPass = (pw) => crypto.createHash('sha256').update(pw).digest('hex');
 
 export function createApp() {
   const app = express();
+  let dbReady = null;
+  app.use(async (req, res, next) => {
+    try {
+      if (!dbReady) {
+        dbReady = initDb().catch((e) => { dbReady = null; throw e; });
+      }
+      await dbReady;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  });
   app.use(express.json());
 
   const auth = (req, res, next) => {
@@ -210,16 +222,8 @@ export function createApp() {
   return app;
 }
 
-let initPromise = null;
-const defaultApp = createApp();
 
-export default async function handler(req, res) {
-  if (!initPromise) {
-    initPromise = initDb().catch((err) => {
-      initPromise = null;
-      throw err;
-    });
-  }
-  await initPromise;
-  return defaultApp(req, res);
-}
+let initPromise = null;
+const app = createApp();
+
+export default app;
