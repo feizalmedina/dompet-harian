@@ -30,6 +30,30 @@ function verifyToken(token) {
   }
 }
 
+
+async function buildDashboard(userId, dateParam) {
+  const today = todayWIB();
+  const date = dateParam || today;
+  const [user, wallets, expRow, txs] = await Promise.all([
+    getOne("SELECT daily_budget FROM users WHERE id = ?", [userId]),
+    query("SELECT id, name, balance FROM wallets WHERE user_id = ? ORDER BY id ASC", [userId]),
+    getOne("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type = 'expense' AND date = ?", [userId, today]),
+    query(`SELECT t.id, t.type, t.category, t.amount, t.note, t.date, w.name AS wallet
+           FROM transactions t JOIN wallets w ON t.wallet_id = w.id
+           WHERE t.user_id = ? AND t.date = ? ORDER BY t.id DESC`, [userId, date])
+  ]);
+  const totalBalance = wallets.reduce((s, w) => s + Number(w.balance), 0);
+  return {
+    today,
+    date,
+    dailyBudget: Number(user?.daily_budget || 75000),
+    totalBalance,
+    todayExpense: Number(expRow?.total || 0),
+    wallets,
+    transactions: txs
+  };
+}
+
 export function createApp() {
   const app = express();
   let dbReady = null;
@@ -65,20 +89,33 @@ export function createApp() {
       return res.status(400).json({ error: "Password minimal 4 karakter" });
     }
     try {
-      const userId = await withTx(async (tx) => {
+      const result = await withTx(async (tx) => {
         const rows = await tx(
-          'INSERT INTO users (username, pass_hash) VALUES (?, ?) RETURNING id',
+          "INSERT INTO users (username, pass_hash) VALUES (?, ?) RETURNING id",
           [cleanUser, hashPass(password)]
         );
         const uid = Number(rows[0].id);
-        await tx(
-          "INSERT INTO wallets (user_id, name, balance) VALUES (?, ?, 0), (?, ?, 0), (?, ?, 0)",
+        const wRows = await tx(
+          "INSERT INTO wallets (user_id, name, balance) VALUES (?, ?, 0), (?, ?, 0), (?, ?, 0) RETURNING id, name, balance",
           [uid, "Tunai", uid, "QRIS / E-Wallet", uid, "Rekening Bank"]
         );
-        return uid;
+        return { uid, wallets: wRows };
       });
-      const token = signToken(userId, cleanUser);
-      res.status(201).json({ token, username: cleanUser });
+      const token = signToken(result.uid, cleanUser);
+      const today = todayWIB();
+      res.status(201).json({
+        token,
+        username: cleanUser,
+        dashboard: {
+          today,
+          date: today,
+          dailyBudget: 75000,
+          totalBalance: 0,
+          todayExpense: 0,
+          wallets: result.wallets,
+          transactions: []
+        }
+      });
     } catch (err) {
       res.status(409).json({ error: 'Username sudah dipakai' });
     }
@@ -126,49 +163,14 @@ export function createApp() {
     }
     const token = crypto.randomBytes(24).toString('hex');
     sessions.set(token, Number(user.id));
-    res.json({ token, username: user.username });
+    const dashboard = await buildDashboard(user.id);
+      res.json({ token, username: user.username, dashboard });
   });
 
   // Dashboard Summary
   app.get('/api/dashboard', auth, async (req, res) => {
-    const date = req.query.date || todayWIB();
-    const monthPrefix = date.slice(0, 7);
-
-    const user = await getOne('SELECT username, daily_budget FROM users WHERE id = ?', [req.userId]);
-    const wallets = await query('SELECT id, name, balance FROM wallets WHERE user_id = ? ORDER BY id ASC', [req.userId]);
-    const totalBalance = wallets.reduce((acc, w) => acc + Number(w.balance), 0);
-
-    const expRow = await getOne(
-      "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND date = ? AND type = 'expense'",
-      [req.userId, date]
-    );
-    const monthStats = await getOne(`
-      SELECT
-        COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
-        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
-      FROM transactions WHERE user_id = ? AND date LIKE ?
-    `, [req.userId, `${monthPrefix}%`]);
-
-    const transactions = await query(`
-      SELECT t.*, w.name AS wallet_name
-      FROM transactions t
-      JOIN wallets w ON t.wallet_id = w.id
-      WHERE t.user_id = ? AND t.date = ?
-      ORDER BY t.id DESC
-    `, [req.userId, date]);
-
-    res.json({
-      today: todayWIB(),
-      date,
-      username: user.username,
-      dailyBudget: Number(user.daily_budget),
-      todayExpense: Number(expRow.total),
-      totalBalance,
-      wallets: wallets.map(w => ({ ...w, id: Number(w.id), balance: Number(w.balance) })),
-      monthIncome: Number(monthStats.income),
-      monthExpense: Number(monthStats.expense),
-      transactions: transactions.map(t => ({ ...t, id: Number(t.id), amount: Number(t.amount) }))
-    });
+    const data = await buildDashboard(req.userId, req.query.date);
+    res.json(data);
   });
 
   // Update Target Budget Harian
@@ -200,7 +202,8 @@ export function createApp() {
         );
         await tx('UPDATE wallets SET balance = balance + ? WHERE id = ?', [delta, Number(wallet.id)]);
       });
-      res.status(201).json({ ok: true });
+      const dashboard = await buildDashboard(req.userId, txDate);
+      res.status(201).json({ ok: true, dashboard });
     } catch (e) {
       res.status(500).json({ error: 'Gagal menyimpan transaksi' });
     }

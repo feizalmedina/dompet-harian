@@ -294,18 +294,13 @@
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Gagal memproses permintaan');
 
-      if (authMode === 'register') {
-        setStep(3);
-        btn.textContent = 'Akun Siap!';
-        setStatus('Pendaftaran berhasil! 3 dompet (Tunai, QRIS, Bank) sudah disiapkan. Membuka dashboard...', 'ok');
-        await new Promise(res => setTimeout(res, 650));
-      }
-
       token = d.token;
       localStorage.setItem('dh_token', token);
       document.getElementById('authPass').value = '';
       document.getElementById('authPassConfirm').value = '';
-      initApp();
+      if (authMode === 'register') setStep(3);
+      initApp(d.dashboard);
+      if (authMode === 'register') showToast('Akun & 3 dompet siap digunakan!');
     } catch (err) {
       if (authMode === 'register') setStep(1);
       setStatus(err.message);
@@ -336,7 +331,7 @@
       if (!r.ok) throw new Error(d.error || 'Gagal masuk akun demo');
       token = d.token;
       localStorage.setItem('dh_token', token);
-      initApp();
+      initApp(d.dashboard);
     } catch (err) {
       setStatus(err.message);
     } finally {
@@ -354,13 +349,12 @@
     location.reload();
   }
 
-  async function loadDashboard() {
-    const filterEl = document.getElementById('filterDate');
-    const q = filterEl.value ? `?date=${filterEl.value}` : '';
-    const res = await fetch('/api/dashboard' + q, { headers: { Authorization: 'Bearer ' + token } });
-    if (res.status === 401) return logout();
-    const d = await res.json();
 
+  let lastDash = null;
+  function renderDashboard(d) {
+    if (!d) return;
+    lastDash = d;
+    const filterEl = document.getElementById('filterDate');
     if (!filterEl.value) filterEl.value = d.date;
     if (!document.getElementById('txDate').value) document.getElementById('txDate').value = d.today;
 
@@ -373,7 +367,7 @@
     const sel = document.getElementById('txWallet');
     const prevVal = sel.value;
     sel.innerHTML = d.wallets.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
-    if (prevVal) sel.value = prevVal;
+    if (prevVal && d.wallets.some(w => String(w.id) === String(prevVal))) sel.value = prevVal;
 
     const pct = d.dailyBudget > 0 ? Math.min(100, Math.round((d.todayExpense / d.dailyBudget) * 100)) : 0;
     document.getElementById('budgetText').textContent = `Keluar: ${rp(d.todayExpense)} / ${rp(d.dailyBudget)}`;
@@ -381,22 +375,28 @@
     document.getElementById('budgetProg').classList.toggle('over', d.todayExpense > d.dailyBudget);
 
     const list = document.getElementById('txList');
-    if (!d.transactions.length) {
-      list.innerHTML = '<p style="color:var(--muted);font-size:0.85rem;text-align:center;margin:16px 0;">Belum ada catatan di tanggal ini.</p>';
-      return;
-    }
-    list.innerHTML = d.transactions.map(t => `
-      <div class="tx-item">
-        <div class="tx-meta">
-          <b>${t.category}${t.note ? ' · ' + t.note : ''}</b>
-          <small>${t.wallet_name}</small>
-        </div>
-        <div class="tx-right">
-          <span class="${t.type === 'income' ? 'amt-inc' : 'amt-exp'}">${t.type === 'income' ? '+' : '-'}${rp(t.amount)}</span>
-          <button class="del-btn" onclick="delTx(${t.id})">×</button>
-        </div>
-      </div>
-    `).join('');
+    list.innerHTML = d.transactions.length
+      ? d.transactions.map(t => `
+        <div class="tx-item">
+          <div class="tx-meta">
+            <b>${t.category}${t.note ? ' · ' + t.note : ''}</b>
+            <small>${t.wallet}</small>
+          </div>
+          <div class="tx-right">
+            <span class="${t.type === 'income' ? 'amt-inc' : 'amt-exp'}">${t.type === 'income' ? '+' : '-'}${rp(t.amount)}</span>
+            <button class="del-btn" onclick="delTx(${t.id})">×</button>
+          </div>
+        </div>`).join('')
+      : '<p style="color:var(--muted);font-size:0.85rem;text-align:center;margin:14px 0;">Belum ada transaksi di tanggal ini.</p>';
+  }
+
+  async function loadDashboard() {
+    const filterEl = document.getElementById('filterDate');
+    const q = filterEl.value ? `?date=${filterEl.value}` : '';
+    const res = await fetch('/api/dashboard' + q, { headers: { Authorization: 'Bearer ' + token } });
+    if (res.status === 401) return logout();
+    const d = await res.json();
+    renderDashboard(d);
   }
 
     let txBusy = false;
@@ -412,19 +412,46 @@
       return showToast('Masukkan nominal transaksi terlebih dahulu', true);
     }
 
-    const payload = {
-      type: txType,
-      amount,
-      wallet_id: Number(document.getElementById('txWallet').value),
-      category: document.getElementById('txCategory').value,
-      date: document.getElementById('txDate').value,
-      note: noteEl.value.trim()
-    };
+    const walletId = Number(document.getElementById('txWallet').value);
+    const category = document.getElementById('txCategory').value;
+    const date = document.getElementById('txDate').value;
+    const note = noteEl.value.trim();
+    const payload = { type: txType, amount, wallet_id: walletId, category, date, note };
+
+    // Optimistic UI: langsung tampilkan hasil & notifikasi di layar dalam 0ms!
+    const snapshot = lastDash ? JSON.parse(JSON.stringify(lastDash)) : null;
+    if (lastDash) {
+      const delta = txType === 'income' ? amount : -amount;
+      lastDash.totalBalance += delta;
+      const w = lastDash.wallets.find(x => Number(x.id) === walletId);
+      if (w) w.balance = Number(w.balance) + delta;
+      if (txType === 'expense' && date === lastDash.today) lastDash.todayExpense += amount;
+      document.getElementById('filterDate').value = date;
+      lastDash.date = date;
+      lastDash.transactions.unshift({
+        id: Date.now(),
+        type: txType,
+        category,
+        amount,
+        note,
+        date,
+        wallet: w ? w.name : 'Dompet'
+      });
+      renderDashboard(lastDash);
+    }
+
+    amountEl.value = '';
+    noteEl.value = '';
+    btn.classList.add('saved');
+    btn.textContent = '✓ Tersimpan!';
+    const labelJenis = txType === 'income' ? 'Pemasukan' : 'Pengeluaran';
+    showToast(`${labelJenis} ${rp(amount)} tersimpan!`);
+    setTimeout(() => {
+      btn.classList.remove('saved');
+      btn.textContent = 'Simpan Transaksi';
+    }, 1000);
 
     txBusy = true;
-    btn.disabled = true;
-    btn.textContent = 'Menyimpan...';
-
     try {
       const res = await fetch('/api/transactions', {
         method: 'POST',
@@ -434,25 +461,12 @@
       if (res.status === 401) return logout();
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal menyimpan transaksi');
-
-      amountEl.value = '';
-      noteEl.value = '';
-      btn.classList.add('saved');
-      btn.textContent = '✓ Tersimpan!';
-      const labelJenis = payload.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
-      showToast(`${labelJenis} ${rp(payload.amount)} tersimpan!`);
-
-      await loadDashboard();
-      setTimeout(() => {
-        btn.classList.remove('saved');
-        btn.textContent = 'Simpan Transaksi';
-      }, 1100);
+      if (data.dashboard) renderDashboard(data.dashboard);
     } catch (err) {
-      btn.textContent = 'Simpan Transaksi';
+      if (snapshot) renderDashboard(snapshot);
       showToast(err.message, true);
     } finally {
       txBusy = false;
-      btn.disabled = false;
     }
   }
 
@@ -484,10 +498,13 @@
     a.click();
   }
 
-  function initApp() {
+  function initApp(preloadedData) {
     document.getElementById('authView').hidden = !!token;
     document.getElementById('appView').hidden = !token;
-    if (token) loadDashboard();
+    if (token) {
+      if (preloadedData) renderDashboard(preloadedData);
+      else loadDashboard();
+    }
   }
   initApp();
 </script>

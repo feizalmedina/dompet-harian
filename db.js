@@ -78,6 +78,10 @@ export async function withTx(fn) {
 }
 
 export async function initDb() {
+  try {
+    await query("SELECT 1 FROM transactions LIMIT 1");
+    return;
+  } catch {}
   const idType = isPg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
   await query(`
     CREATE TABLE IF NOT EXISTS users (
