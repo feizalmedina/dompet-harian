@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>DompetHarian — Pencatat Uang</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --navy: #13294B;
+      --red: #B91C1C; --green: #059669; --ink: #0f172a;
+      --muted: #64748b; --line: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--ink); padding: 16px 14px 80px; }
+    .container { max-width: 480px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03); }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .brand { font-weight: 800; font-size: 1.15rem; color: var(--navy); letter-spacing: -0.02em; }
+    .btn-ghost { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: 6px 12px; border-radius: 10px; font-size: 0.8rem; cursor: pointer; }
+    .hero { background: var(--navy); color: #fff; border-radius: 20px; padding: 20px; margin-bottom: 14px; }
+    .hero small { color: #cbd5e1; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    .hero h1 { margin: 4px 0 14px; font-size: 1.9rem; letter-spacing: -0.03em; }
+    .wallets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .wallet-pill { background: rgba(255,255,255,0.1); padding: 8px 10px; border-radius: 12px; }
+    .wallet-pill span { display: block; font-size: 0.68rem; color: #cbd5e1; }
+    .wallet-pill b { font-size: 0.82rem; }
+    .budget-bar { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.12); display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; }
+    .progress { height: 7px; background: rgba(255,255,255,0.15); border-radius: 99px; overflow: hidden; margin-top: 6px; }
+    .progress > div { height: 100%; background: #34d399; transition: width 0.3s; }
+    .progress.over > div { background: #f87171; }
+    .type-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .type-switch button { padding: 10px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font-weight: 600; cursor: pointer; }
+    .type-switch button.exp.on { background: #fef2f2; border-color: var(--red); color: var(--red); }
+    .type-switch button.inc.on { background: #ecfdf5; border-color: var(--green); color: var(--green); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    label { display: block; font-size: 0.72rem; font-weight: 600; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+    input, select { width: 100%; height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); font-size: 16px; background: #fff; }
+    .presets { display: flex; gap: 6px; margin: 8px 0 12px; flex-wrap: wrap; }
+    .presets button { flex: 1; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+    .btn-primary { width: 100%; height: 46px; border: none; border-radius: 12px; background: var(--navy); color: #fff; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
+    .btn-demo { width: 100%; height: 42px; margin-top: 10px; border: 1px dashed var(--navy); border-radius: 12px; background: #f1f5f9; color: var(--navy); font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+    .tx-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .tx-item:last-child { border-bottom: none; }
+    .tx-meta b { display: block; font-size: 0.92rem; }
+    .tx-meta small { color: var(--muted); font-size: 0.76rem; }
+    .tx-right { text-align: right; display: flex; align-items: center; gap: 10px; }
+    .amt-exp { color: var(--red); font-weight: 700; font-size: 0.92rem; }
+    .amt-inc { color: var(--green); font-weight: 700; font-size: 0.92rem; }
+    .del-btn { border: none; background: #fee2e2; color: var(--red); width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div id="authView" class="card" style="margin-top: 40px;">
+    <h2 style="margin: 0 0 6px; color: var(--navy);">DompetHarian</h2>
+    <p style="margin: 0 0 16px; color: var(--muted); font-size: 0.88rem;">Catat pengeluaran & pantau sisa budget harianmu.</p>
+    <div style="margin-bottom: 10px;"><label>Username</label><input id="authUser" placeholder="contoh: feizal"></div>
+    <div style="margin-bottom: 14px;"><label>Password</label><input id="authPass" type="password" placeholder="••••••"></div>
+    <div class="grid-2">
+      <button class="btn-primary" onclick="doAuth('/api/login')">Masuk</button>
+      <button class="btn-ghost" style="height:46px;font-weight:600;" onclick="doAuth('/api/register')">Daftar Baru</button>
+    </div>
+    <button class="btn-demo" onclick="loginDemo()">Masuk Cepat sebagai Akun Demo</button>
+    <p id="authErr" style="color: var(--red); font-size: 0.82rem; margin: 10px 0 0;"></p>
+  </div>
+
+  <div id="appView" hidden>
+    <div class="topbar">
+      <span class="brand">DompetHarian</span>
+      <div style="display:flex; gap:6px;">
+        <button class="btn-ghost" onclick="exportCsv()">Export CSV</button>
+        <button class="btn-ghost" onclick="logout()">Keluar</button>
+      </div>
+    </div>
+
+    <div class="hero">
+      <small>Total Saldo Aktif</small>
+      <h1 id="totalBalance">Rp0</h1>
+      <div class="wallets" id="walletsBox"></div>
+      <div class="budget-bar">
+        <span id="budgetText">Terpakai hari ini: Rp0</span>
+        <button onclick="editBudget()" style="background:none;border:none;color:#93c5fd;font-size:0.76rem;cursor:pointer;padding:0;">Atur Limit</button>
+      </div>
+      <div class="progress" id="budgetProg"><div id="budgetFill" style="width:0%"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="type-switch">
+        <button type="button" id="btnExp" class="exp on" onclick="setType('expense')">- Pengeluaran</button>
+        <button type="button" id="btnInc" class="inc" onclick="setType('income')">+ Pemasukan</button>
+      </div>
+      <div class="grid-2">
+        <div><label>Nominal (Rp)</label><input id="txAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="25000" oninput="this.value = this.value.replace(/[^0-9]/g, '')"></div>
+        <div><label>Dompet</label><select id="txWallet"></select></div>
+      </div>
+      <div class="presets">
+        <button type="button" onclick="addPreset(10000)">+10rb</button>
+        <button type="button" onclick="addPreset(25000)">+25rb</button>
+        <button type="button" onclick="addPreset(50000)">+50rb</button>
+        <button type="button" onclick="addPreset(100000)">+100rb</button>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label>Kategori</label>
+          <select id="txCategory">
+            <option>Makan & Minum</option>
+            <option>Kopi & Nongkrong</option>
+            <option>Transportasi / Bensin</option>
+            <option>Belanja Harian</option>
+            <option>Tagihan & Pulsa</option>
+            <option>Gaji / Pemasukan</option>
+            <option>Lainnya</option>
+          </select>
+        </div>
+        <div><label>Tanggal</label><input id="txDate" type="date"></div>
+      </div>
+      <div style="margin-bottom: 12px;"><label>Catatan (Opsional)</label><input id="txNote" placeholder="Contoh: Kopi susu + parkir"></div>
+      <button class="btn-primary" onclick="saveTx()">Simpan Transaksi</button>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <b style="font-size:0.95rem;">Riwayat Tanggal</b>
+        <input id="filterDate" type="date" style="width:auto; height:36px; font-size:0.85rem;" onchange="loadDashboard()">
+      </div>
+      <div id="txList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let token = localStorage.getItem('dh_token') || '';
+  let txType = 'expense';
+  let currentBudget = 75000;
+  const rp = (n) => 'Rp' + Number(n || 0).toLocaleString('id-ID');
+
+  function setType(t) {
+    txType = t;
+    document.getElementById('btnExp').classList.toggle('on', t === 'expense');
+    document.getElementById('btnInc').classList.toggle('on', t === 'income');
+    if (t === 'income') document.getElementById('txCategory').value = 'Gaji / Pemasukan';
+  }
+
+  function addPreset(val) {
+    const el = document.getElementById('txAmount');
+    el.value = (Number(el.value) || 0) + val;
+  }
+
+  function loginDemo() {
+    document.getElementById('authUser').value = 'demo';
+    document.getElementById('authPass').value = 'demo123';
+    doAuth('/api/login');
+  }
+
+  async function doAuth(url) {
+    const username = document.getElementById('authUser').value;
+    const password = document.getElementById('authPass').value;
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+    const data = await res.json();
+    if (!res.ok) return (document.getElementById('authErr').textContent = data.error);
+    token = data.token;
+    localStorage.setItem('dh_token', token);
+    initApp();
+  }
+
+  function logout() {
+    localStorage.removeItem('dh_token');
+    token = '';
+    location.reload();
+  }
+
+  async function loadDashboard() {
+    const filterEl = document.getElementById('filterDate');
+    const q = filterEl.value ? `?date=${filterEl.value}` : '';
+    const res = await fetch('/api/dashboard' + q, { headers: { Authorization: 'Bearer ' + token } });
+    if (res.status === 401) return logout();
+    const d = await res.json();
+
+    if (!filterEl.value) filterEl.value = d.date;
+    if (!document.getElementById('txDate').value) document.getElementById('txDate').value = d.today;
+
+    currentBudget = d.dailyBudget;
+    document.getElementById('totalBalance').textContent = rp(d.totalBalance);
+    document.getElementById('walletsBox').innerHTML = d.wallets.map(w =>
+      `<div class="wallet-pill"><span>${w.name}</span><b>${rp(w.balance)}</b></div>`
+    ).join('');
+
+    const sel = document.getElementById('txWallet');
+    const prevVal = sel.value;
+    sel.innerHTML = d.wallets.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+    if (prevVal) sel.value = prevVal;
+
+    const pct = d.dailyBudget > 0 ? Math.min(100, Math.round((d.todayExpense / d.dailyBudget) * 100)) : 0;
+    document.getElementById('budgetText').textContent = `Keluar: ${rp(d.todayExpense)} / ${rp(d.dailyBudget)}`;
+    document.getElementById('budgetFill').style.width = pct + '%';
+    document.getElementById('budgetProg').classList.toggle('over', d.todayExpense > d.dailyBudget);
+
+    const list = document.getElementById('txList');
+    if (!d.transactions.length) {
+      list.innerHTML = '<p style="color:var(--muted);font-size:0.85rem;text-align:center;margin:16px 0;">Belum ada catatan di tanggal ini.</p>';
+      return;
+    }
+    list.innerHTML = d.transactions.map(t => `
+      <div class="tx-item">
+        <div class="tx-meta">
+          <b>${t.category}${t.note ? ' · ' + t.note : ''}</b>
+          <small>${t.wallet_name}</small>
+        </div>
+        <div class="tx-right">
+          <span class="${t.type === 'income' ? 'amt-inc' : 'amt-exp'}">${t.type === 'income' ? '+' : '-'}${rp(t.amount)}</span>
+          <button class="del-btn" onclick="delTx(${t.id})">×</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function saveTx() {
+    const body = {
+      walletId: document.getElementById('txWallet').value,
+      type: txType,
+      amount: Number(document.getElementById('txAmount').value),
+      category: document.getElementById('txCategory').value,
+      date: document.getElementById('txDate').value,
+      note: document.getElementById('txNote').value
+    };
+    const res = await fetch('/api/transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) return alert((await res.json()).error);
+    document.getElementById('txAmount').value = '';
+    document.getElementById('txNote').value = '';
+    document.getElementById('filterDate').value = body.date;
+    loadDashboard();
+  }
+
+  async function delTx(id) {
+    if (!confirm('Hapus transaksi ini? Saldo dompet akan disesuaikan otomatis.')) return;
+    await fetch('/api/transactions/' + id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
+    loadDashboard();
+  }
+
+  async function editBudget() {
+    const val = prompt('Masukkan target batas pengeluaran harian (Rp):', currentBudget);
+    if (val === null) return;
+    await fetch('/api/budget', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ dailyBudget: Number(val) })
+    });
+    loadDashboard();
+  }
+
+  async function exportCsv() {
+    const month = (document.getElementById('filterDate').value || '').slice(0, 7);
+    const res = await fetch('/api/export?month=' + month, { headers: { Authorization: 'Bearer ' + token } });
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `laporan-keuangan-${month}.csv`;
+    a.click();
+  }
+
+  function initApp() {
+    document.getElementById('authView').hidden = !!token;
+    document.getElementById('appView').hidden = !token;
+    if (token) loadDashboard();
+  }
+  initApp();
+</script>
+</body>
+</html>
