@@ -209,3 +209,17 @@ export function createApp() {
   app.use(express.static(`${import.meta.dirname}/public`));
   return app;
 }
+
+let initPromise = null;
+const defaultApp = createApp();
+
+export default async function handler(req, res) {
+  if (!initPromise) {
+    initPromise = initDb().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  await initPromise;
+  return defaultApp(req, res);
+}
