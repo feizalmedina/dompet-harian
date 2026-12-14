@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import express from 'express';
 import crypto from 'node:crypto';
-import { query, getOne, withTx } from './db.js';
+import { initDb, query, getOne, withTx } from "./db.js";
 
 const nowWIB = () => new Date(Date.now() + 7 * 3600e3).toISOString();
 const todayWIB = () => nowWIB().slice(0, 10);
