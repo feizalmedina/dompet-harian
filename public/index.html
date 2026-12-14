@@ -192,23 +192,144 @@
     const el = document.getElementById('txAmount');
     el.value = (Number(el.value) || 0) + val;
   }
+  let authMode = 'login';
+  let authBusy = false;
 
-  function loginDemo() {
-    document.getElementById('authUser').value = 'demo';
-    document.getElementById('authPass').value = 'demo123';
-    doAuth('/api/login');
+  function setStatus(msg, type = 'err') {
+    const el = document.getElementById('authStatus');
+    if (!msg) { el.hidden = true; return; }
+    el.hidden = false;
+    el.className = 'status-box ' + (type === 'ok' ? 'status-ok' : 'status-err');
+    el.textContent = msg;
   }
 
-  async function doAuth(url) {
-    const username = document.getElementById('authUser').value;
+  function setStep(activeNum) {
+    [1, 2, 3].forEach(n => {
+      const el = document.getElementById('step' + n);
+      el.classList.toggle('done', n < activeNum);
+      el.classList.toggle('active', n === activeNum);
+    });
+  }
+
+  function togglePass(inputId, btn) {
+    const inp = document.getElementById(inputId);
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Tutup' : 'Lihat';
+  }
+
+  function switchAuthMode(mode) {
+    if (authBusy) return;
+    authMode = mode;
+    const isReg = mode === 'register';
+    document.getElementById('tabLogin').classList.toggle('active', !isReg);
+    document.getElementById('tabRegister').classList.toggle('active', isReg);
+    document.getElementById('registerFlow').hidden = !isReg;
+    document.getElementById('confirmWrap').hidden = !isReg;
+    document.getElementById('authSubtitle').textContent = isReg
+      ? 'Buat akun baru & otomatis dapatkan 3 dompet siap pakai.'
+      : 'Masuk ke akunmu untuk mencatat keuangan harian.';
+    document.getElementById('btnAuthSubmit').textContent = isReg ? 'Buat Akun Baru' : 'Masuk Sekarang';
+    document.getElementById('authPass').setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+    if (isReg) setStep(1);
+    setStatus('');
+  }
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    if (authBusy) return;
+
+    const username = document.getElementById('authUser').value.trim().toLowerCase();
     const password = document.getElementById('authPass').value;
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
-    const data = await res.json();
-    if (!res.ok) return (document.getElementById('authErr').textContent = data.error);
-    token = data.token;
-    localStorage.setItem('dh_token', token);
-    initApp();
+    const confirmPass = document.getElementById('authPassConfirm').value;
+
+    if (!/^[a-z0-9._-]{3,24}$/.test(username)) {
+      return setStatus('Username harus 3–24 karakter (huruf, angka, titik, atau _).');
+    }
+    if (password.length < 4) {
+      return setStatus('Password minimal 4 karakter.');
+    }
+    if (authMode === 'register' && password !== confirmPass) {
+      return setStatus('Konfirmasi password tidak cocok.');
+    }
+
+    authBusy = true;
+    const btn = document.getElementById('btnAuthSubmit');
+    const demoBtn = document.getElementById('btnDemo');
+    btn.disabled = true;
+    demoBtn.disabled = true;
+    setStatus('');
+
+    if (authMode === 'register') {
+      setStep(2);
+      btn.textContent = 'Membuat Akun & 3 Dompet...';
+    } else {
+      btn.textContent = 'Memeriksa Akun...';
+    }
+
+    try {
+      const endpoint = authMode === 'register' ? '/api/register' : '/api/login';
+      const r = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Gagal memproses permintaan');
+
+      if (authMode === 'register') {
+        setStep(3);
+        btn.textContent = 'Akun Siap!';
+        setStatus('Pendaftaran berhasil! 3 dompet (Tunai, QRIS, Bank) sudah disiapkan. Membuka dashboard...', 'ok');
+        await new Promise(res => setTimeout(res, 650));
+      }
+
+      token = d.token;
+      localStorage.setItem('dh_token', token);
+      document.getElementById('authPass').value = '';
+      document.getElementById('authPassConfirm').value = '';
+      initApp();
+    } catch (err) {
+      if (authMode === 'register') setStep(1);
+      setStatus(err.message);
+    } finally {
+      authBusy = false;
+      btn.disabled = false;
+      demoBtn.disabled = false;
+      btn.textContent = authMode === 'register' ? 'Buat Akun Baru' : 'Masuk Sekarang';
+    }
   }
+
+  async function loginDemo() {
+    if (authBusy) return;
+    authBusy = true;
+    const btn = document.getElementById('btnAuthSubmit');
+    const demoBtn = document.getElementById('btnDemo');
+    btn.disabled = true;
+    demoBtn.disabled = true;
+    demoBtn.textContent = 'Menyiapkan Akun Demo...';
+    setStatus('');
+    try {
+      const r = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'demo', password: 'demo123' })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Gagal masuk akun demo');
+      token = d.token;
+      localStorage.setItem('dh_token', token);
+      initApp();
+    } catch (err) {
+      setStatus(err.message);
+    } finally {
+      authBusy = false;
+      btn.disabled = false;
+      demoBtn.disabled = false;
+      demoBtn.textContent = 'Masuk Cepat sebagai Akun Demo';
+    }
+  }
+
 
   function logout() {
     localStorage.removeItem('dh_token');
