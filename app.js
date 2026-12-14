@@ -183,12 +183,13 @@ export function createApp() {
 
   // Catat Transaksi Baru (Atomic Database Transaction)
   app.post('/api/transactions', auth, async (req, res) => {
-    const { walletId, type, category, amount, note, date } = req.body || {};
+    const { walletId, wallet_id, type, category, amount, note, date } = req.body || {};
+    const targetWalletId = Number(walletId ?? wallet_id);
     const numAmount = Number(amount);
     if (!['expense', 'income'].includes(type) || !Number.isInteger(numAmount) || numAmount <= 0 || !category) {
       return res.status(400).json({ error: 'Isi kategori dan nominal Rupiah dengan benar' });
     }
-    const wallet = await getOne('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [Number(walletId), req.userId]);
+    const wallet = await getOne('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [targetWalletId, req.userId]);
     if (!wallet) return res.status(400).json({ error: 'Dompet tidak ditemukan' });
 
     const txDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayWIB();

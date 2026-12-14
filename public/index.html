@@ -202,7 +202,9 @@
     txType = t;
     document.getElementById('btnExp').classList.toggle('on', t === 'expense');
     document.getElementById('btnInc').classList.toggle('on', t === 'income');
-    if (t === 'income') document.getElementById('txCategory').value = 'Gaji / Pemasukan';
+    const cat = document.getElementById('txCategory');
+    if (t === 'income') cat.value = 'Gaji / Pemasukan';
+    else if (cat.value === 'Gaji / Pemasukan') cat.value = 'Makan & Minum';
   }
 
   function addPreset(val) {
@@ -416,7 +418,7 @@
     const category = document.getElementById('txCategory').value;
     const date = document.getElementById('txDate').value;
     const note = noteEl.value.trim();
-    const payload = { type: txType, amount, wallet_id: walletId, category, date, note };
+    const payload = { type: txType, amount, walletId, category, date, note };
 
     // Optimistic UI: langsung tampilkan hasil & notifikasi di layar dalam 0ms!
     const snapshot = lastDash ? JSON.parse(JSON.stringify(lastDash)) : null;
