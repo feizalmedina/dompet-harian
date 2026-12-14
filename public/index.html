@@ -65,10 +65,17 @@
     .status-ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: var(--green); }
     .btn-primary:disabled, .btn-demo:disabled { opacity: 0.65; cursor: not-allowed; }
 
+    
+    .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%) translateY(-16px); background: #065f46; color: #fff; padding: 11px 18px; border-radius: 12px; font-size: 0.86rem; font-weight: 600; box-shadow: 0 10px 25px rgba(15,23,42,0.18); z-index: 9999; opacity: 0; pointer-events: none; transition: all 0.25s ease; display: flex; align-items: center; gap: 8px; max-width: 92vw; }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.err { background: #991b1b; }
+    .btn-primary.saved { background: var(--green) !important; }
+
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div class="container">
   <div id="authView" class="card" style="margin-top: 32px;">
     <h2 style="margin: 0 0 4px; color: var(--navy);">DompetHarian</h2>
@@ -162,7 +169,7 @@
         <div><label>Tanggal</label><input id="txDate" type="date"></div>
       </div>
       <div style="margin-bottom: 12px;"><label>Catatan (Opsional)</label><input id="txNote" placeholder="Contoh: Kopi susu + parkir"></div>
-      <button class="btn-primary" onclick="saveTx()">Simpan Transaksi</button>
+      <button id="btnSaveTx" class="btn-primary" onclick="saveTx()">Simpan Transaksi</button>
     </div>
 
     <div class="card">
@@ -180,6 +187,16 @@
   let txType = 'expense';
   let currentBudget = 75000;
   const rp = (n) => 'Rp' + Number(n || 0).toLocaleString('id-ID');
+
+    let toastTimer = null;
+  function showToast(msg, isErr = false) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = (isErr ? '⚠ ' : '✓ ') + msg;
+    el.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
 
   function setType(t) {
     txType = t;
@@ -382,26 +399,63 @@
     `).join('');
   }
 
+    let txBusy = false;
   async function saveTx() {
-    const body = {
-      walletId: document.getElementById('txWallet').value,
+    if (txBusy) return;
+    const amountEl = document.getElementById('txAmount');
+    const noteEl = document.getElementById('txNote');
+    const btn = document.getElementById('btnSaveTx');
+    const amount = Number(amountEl.value);
+
+    if (!amount || amount <= 0) {
+      amountEl.focus();
+      return showToast('Masukkan nominal transaksi terlebih dahulu', true);
+    }
+
+    const payload = {
       type: txType,
-      amount: Number(document.getElementById('txAmount').value),
+      amount,
+      wallet_id: Number(document.getElementById('txWallet').value),
       category: document.getElementById('txCategory').value,
       date: document.getElementById('txDate').value,
-      note: document.getElementById('txNote').value
+      note: noteEl.value.trim()
     };
-    const res = await fetch('/api/transactions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) return alert((await res.json()).error);
-    document.getElementById('txAmount').value = '';
-    document.getElementById('txNote').value = '';
-    document.getElementById('filterDate').value = body.date;
-    loadDashboard();
+
+    txBusy = true;
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+
+    try {
+      const res = await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(payload)
+      });
+      if (res.status === 401) return logout();
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan transaksi');
+
+      amountEl.value = '';
+      noteEl.value = '';
+      btn.classList.add('saved');
+      btn.textContent = '✓ Tersimpan!';
+      const labelJenis = payload.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
+      showToast(`${labelJenis} ${rp(payload.amount)} tersimpan!`);
+
+      await loadDashboard();
+      setTimeout(() => {
+        btn.classList.remove('saved');
+        btn.textContent = 'Simpan Transaksi';
+      }, 1100);
+    } catch (err) {
+      btn.textContent = 'Simpan Transaksi';
+      showToast(err.message, true);
+    } finally {
+      txBusy = false;
+      btn.disabled = false;
+    }
   }
+
 
   async function delTx(id) {
     if (!confirm('Hapus transaksi ini? Saldo dompet akan disesuaikan otomatis.')) return;
